@@ -9,6 +9,8 @@ from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.utils import class_to_dict
 from isaaclab.utils.string import resolve_matching_names
 
+from unitree_rl_lab.utils.deploy_gains import resolve_pd_gains
+
 
 def format_value(x):
     if isinstance(x, float):
@@ -40,11 +42,17 @@ def _collect_common_cfg(env):
     cfg = {}  # noqa: SIM904
     cfg["joint_ids_map"] = joint_ids_map
     cfg["step_dt"] = env.cfg.sim.dt * env.cfg.decimation
+    nominal_stiffness, nominal_damping = resolve_pd_gains(
+        asset.data.joint_names,
+        env.cfg.scene.robot.actuators,
+        wp.to_torch(asset.data.default_joint_stiffness)[0].detach().cpu().tolist(),
+        wp.to_torch(asset.data.default_joint_damping)[0].detach().cpu().tolist(),
+    )
     stiffness = np.zeros(len(joint_sdk_names))
-    stiffness[joint_ids_map] = wp.to_torch(asset.data.default_joint_stiffness)[0].detach().cpu().numpy().tolist()
+    stiffness[joint_ids_map] = nominal_stiffness
     cfg["stiffness"] = stiffness.tolist()
     damping = np.zeros(len(joint_sdk_names))
-    damping[joint_ids_map] = wp.to_torch(asset.data.default_joint_damping)[0].detach().cpu().numpy().tolist()
+    damping[joint_ids_map] = nominal_damping
     cfg["damping"] = damping.tolist()
     cfg["default_joint_pos"] = wp.to_torch(asset.data.default_joint_pos)[0].detach().cpu().numpy().tolist()
     return cfg, asset

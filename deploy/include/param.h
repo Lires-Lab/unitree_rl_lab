@@ -43,6 +43,7 @@ inline std::filesystem::path bin_path;
 inline std::filesystem::path proj_dir;
 inline std::filesystem::path config_dir;
 inline YAML::Node config;
+inline std::string network_interface;
 
 inline std::filesystem::path get_bin_path() {
     std::vector<char> path(1024);
@@ -119,7 +120,7 @@ inline std::filesystem::path parser_policy_dir(std::filesystem::path policy_dir)
 namespace po = boost::program_options;
 
 //※ This function must be called at the beginning of main() function
-inline po::variables_map helper(int argc, char** argv) 
+inline po::variables_map helper(int argc, char** argv)
 {
     bin_path = get_bin_path();
     load_config_file();
@@ -135,6 +136,7 @@ inline po::variables_map helper(int argc, char** argv)
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
     po::notify(vm);
+    network_interface = vm["network"].as<std::string>();
 
     if (vm.count("help"))
     {

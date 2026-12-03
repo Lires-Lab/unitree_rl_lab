@@ -109,6 +109,9 @@ cmake .. && make
 
 ### Sim2Sim
 
+For the imported `go2_rl` flat checkpoint using `./go2_ctrl`, see
+[Go2Rl policy comparison](doc/go2rl_policy_import.md).
+
 Installing the [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco?tab=readme-ov-file#installation).
 
 - Set the `robot` at `/simulate/config.yaml` to g1
