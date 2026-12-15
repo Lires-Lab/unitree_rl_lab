@@ -1,4 +1,4 @@
-"""Copy an exported Go2Rl flat policy into a native Unitree MuJoCo deployment bundle."""
+"""Copy an exported 45- or 48-input Go2Rl flat policy into a Unitree deployment bundle."""
 
 from __future__ import annotations
 
@@ -44,18 +44,19 @@ def write_flat_scene(robot_xml, output):
 
 
 def make_deploy(interface, env_cfg, sensor_to_com):
-    functions = [term["function"] for term in interface["observations"]]
+    terms = [(term["function"], term["size"]) for term in interface["observations"]]
     expected = [
-        "base_lin_vel",
-        "base_ang_vel",
-        "projected_gravity",
-        "generated_commands",
-        "joint_pos_rel",
-        "joint_vel_rel",
-        "last_action",
+        ("base_ang_vel", 3),
+        ("projected_gravity", 3),
+        ("generated_commands", 3),
+        ("joint_pos_rel", 12),
+        ("joint_vel_rel", 12),
+        ("last_action", 12),
     ]
-    if functions != expected or interface["observation_size"] != 48:
-        raise ValueError("Only the 48-input flat policy is supported; rough policies require terrain scans.")
+    if terms not in (expected, [("base_lin_vel", 3), *expected]):
+        raise ValueError("Only the 45- and 48-input flat policies are supported; rough policies require terrain scans.")
+    if interface["observation_size"] != sum(size for _, size in terms):
+        raise ValueError("The exported observation size does not match its term dimensions.")
     if any(interface["default_joint_vel"]) or interface["action_clip"] is not None:
         raise ValueError("This adapter requires zero default joint velocities and no action clipping.")
     sdk_names = [f"{leg}_{joint}_joint" for leg in ("FR", "FL", "RR", "RL") for joint in ("hip", "thigh", "calf")]
@@ -82,7 +83,7 @@ def make_deploy(interface, env_cfg, sensor_to_com):
             values[sdk_id] = value
         gains[key] = values
     ranges = env_cfg["commands"]["base_velocity"]["ranges"]
-    return {
+    deploy = {
         "joint_ids_map": mapping,
         "step_dt": interface["control_dt"],
         **gains,
@@ -100,11 +101,15 @@ def make_deploy(interface, env_cfg, sensor_to_com):
             }
         },
         "observations": observations,
-        "mujoco_velocity": {
+    }
+    if "base_lin_vel" in observations:
+        if sensor_to_com is None:
+            raise ValueError("The 48-input policy requires the MuJoCo IMU-to-COM offset.")
+        deploy["mujoco_velocity"] = {
             "source": "sportmodestate_world_imu",
             "sensor_to_com_b": list(sensor_to_com),
-        },
-    }
+        }
+    return deploy
 
 
 def main():
@@ -128,16 +133,19 @@ def main():
         raise ValueError("Unsupported training action clipping or actor observation groups.")
     robot_xml = args.robot_xml.expanduser().resolve(strict=True)
     model = mujoco.MjModel.from_xml_path(str(robot_xml))
-    imu = model.site("imu")
-    base = int(imu.bodyid[0])
-    sensor_to_com = model.body_ipos[base] - imu.pos
-    deploy = make_deploy(interface, env_cfg, sensor_to_com.tolist())
+    sensor_to_com = None
+    if any(term["function"] == "base_lin_vel" for term in interface["observations"]):
+        imu = model.site("imu")
+        base = int(imu.bodyid[0])
+        sensor_to_com = (model.body_ipos[base] - imu.pos).tolist()
+    deploy = make_deploy(interface, env_cfg, sensor_to_com)
+    input_dim = interface["observation_size"]
     # Verify both exported formats against the actual saved checkpoint before copying.
     torch.set_num_threads(1)
     actor_cfg = dict(agent_cfg["actor"])
     if actor_cfg.pop("class_name") != "MLPModel":
         raise ValueError("Expected an MLPModel actor.")
-    sample = torch.randn(1, 48, generator=torch.Generator().manual_seed(42))
+    sample = torch.randn(1, input_dim, generator=torch.Generator().manual_seed(42))
     actor = MLPModel(TensorDict({"policy": sample}, batch_size=[1]), agent_cfg["obs_groups"], "actor", 12, **actor_cfg)
     saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
     actor.load_state_dict(saved["actor_state_dict"], strict=True)
@@ -178,16 +186,20 @@ def main():
                 "copied_sha256": hashes,
                 "robot_xml": str(robot_xml),
                 "robot_xml_sha256": digest(robot_xml),
-                "observation_size": 48,
+                "observation_size": input_dim,
                 "action_size": 12,
-                "note": "Native Unitree MuJoCo loopback replay; simulator COM velocity is required.",
+                "note": (
+                    "Native Unitree MuJoCo loopback replay; simulator COM velocity is required."
+                    if input_dim == 48
+                    else "45-input flat actor; no base linear velocity observation or simulator velocity adapter."
+                ),
             },
             indent=2,
         )
         + "\n"
     )
     print(f"Copied and verified checkpoint, JIT, ONNX and training parameters: {output}")
-    print(f"Generated 48-input deploy.yaml; SDK mapping: {deploy['joint_ids_map']}")
+    print(f"Generated {input_dim}-input deploy.yaml; SDK mapping: {deploy['joint_ids_map']}")
 
 
 if __name__ == "__main__":

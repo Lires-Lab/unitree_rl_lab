@@ -109,8 +109,11 @@ cmake .. && make
 
 ### Sim2Sim
 
-For the imported `go2_rl` flat checkpoint using `./go2_ctrl`, see
-[Go2Rl policy comparison](doc/go2rl_policy_import.md).
+For the complete `go2_rl` flat-policy workflow, including actor export, `deploy.yaml` generation,
+policy selection and PS4-controlled MuJoCo replay using `./go2_ctrl`, see
+[Go2Rl export and PS4 replay guide](doc/go2rl_policy_import.md).
+That guide also describes the [live 12-joint plotter](doc/go2rl_policy_import.md#7-plot-all-12-joint-positions-during-ps4-replay),
+which records measured positions, published targets and the nominal posture during native MuJoCo replay.
 
 Installing the [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco?tab=readme-ov-file#installation).
 

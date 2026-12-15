@@ -27,6 +27,6 @@ FSM:
   Velocity:
     transitions: 
       Passive: LT + B.on_pressed
-    policy_dir: ../../../logs/imported_go2_rl/unitree_go2_flat/2026-11-27_12-06-45
+    policy_dir: ../../../logs/imported_go2_rl/unitree_go2_flat_posture_variance_v1/2026-12-15_12-45-56
 
     # logs/rsl_rl/unitree_go2_velocity_flat/2026-12-02_13-23-34

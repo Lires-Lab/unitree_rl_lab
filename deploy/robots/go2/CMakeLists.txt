@@ -27,3 +27,6 @@ add_library(${PROJECT_NAME}_lib ${ADD_SRC_LIST})
 link_libraries(${PROJECT_NAME}_lib)
 
 add_executable(go2_ctrl main.cpp)
+
+# Read-only telemetry subscriber for the joint-position plotter.
+add_executable(go2_joint_logger tools/joint_logger.cpp)
