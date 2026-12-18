@@ -25,6 +25,8 @@ FSM:
       [0., 0.8, -1.5, 0., 0.8, -1.5, 0., 0.8, -1.5, 0., 0.8, -1.5],
     ]
   Velocity:
+    smoothing_alpha: 1.0  # (0, 1], 1 bypasses filtering at the policy rate
+    timing_enabled: true  # background CSV in working directory during Velocity
     transitions: 
       Passive: LT + B.on_pressed
     policy_dir: ../../../logs/imported_go2_rl/unitree_go2_flat_posture_variance_v1/2026-12-15_12-45-56

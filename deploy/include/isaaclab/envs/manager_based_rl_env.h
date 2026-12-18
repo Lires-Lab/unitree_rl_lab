@@ -10,6 +10,7 @@
 #include "isaaclab/assets/articulation/articulation.h"
 #include "isaaclab/algorithms/algorithms.h"
 #include <iostream>
+#include <chrono>
 #include "isaaclab/utils/utils.h"
 
 namespace isaaclab
@@ -56,12 +57,14 @@ public:
         observation_manager->reset();
     }
 
-    void step()
+    void step(std::chrono::steady_clock::time_point* stamps = nullptr)
     {
         episode_length += 1;
         robot->update();
         auto obs = observation_manager->compute();
+        if (stamps) stamps[0] = std::chrono::steady_clock::now();
         auto action = alg->act(obs);
+        if (stamps) stamps[1] = std::chrono::steady_clock::now();
         action_manager->process_action(action);
     }
 
