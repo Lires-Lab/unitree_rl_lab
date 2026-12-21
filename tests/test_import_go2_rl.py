@@ -86,6 +86,31 @@ class ImportGo2RlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.make_deploy(cfg, ENV, [0, 0, 0])
 
+    def test_action_history_has_the_exported_width_and_order(self):
+        exported = interface(False)
+        action = exported["observations"][-1]
+        action.update(history_length=3, history_newest_first=True)
+        exported["observation_size"] += 24
+        cfg = module.make_deploy(exported, ENV, None)
+        term = cfg["observations"]["last_action"]
+        self.assertEqual(term["history_length"], 3)
+        self.assertTrue(term["history_newest_first"])
+        self.assertEqual(len(term["scale"]), 12)
+        self.assertEqual(
+            sum(len(item["scale"]) * item["history_length"] for item in cfg["observations"].values()), 69
+        )
+
+    def test_time_order_and_duplicate_observation_functions(self):
+        exported = interface(False)
+        exported["observations"].append(dict(exported["observations"][-1]))
+        for term in exported["observations"]:
+            term["history_length"] = 2
+        exported["observation_size"] = 114
+        exported["observation_history_order"] = "time"
+        cfg = module.make_deploy(exported, ENV, None)
+        self.assertTrue(cfg["observations"]["use_gym_history"])
+        self.assertEqual(cfg["observations"]["last_action_6"]["observation_function"], "last_action")
+
     def test_rough_actor_is_rejected(self):
         cfg = interface(False)
         cfg["observations"].append({"function": "height_scan", "size": 187, "scale": None, "clip": None})

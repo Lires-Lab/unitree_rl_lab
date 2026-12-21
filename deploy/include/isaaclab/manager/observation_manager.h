@@ -129,8 +129,9 @@ protected:
             term_cfg.params = term_yaml_cfg["params"];
             term_cfg.scale_first = scale_first;
             term_cfg.history_length = term_yaml_cfg["history_length"].as<int>(1);
+            term_cfg.history_newest_first = term_yaml_cfg["history_newest_first"].as<bool>(false);
 
-            auto term_name = it->first.as<std::string>();
+            auto term_name = term_yaml_cfg["observation_function"].as<std::string>(key);
             if(observations_map()[term_name] == nullptr) {
                 throw std::runtime_error("Observation term '" + term_name + "' is not registered.");
             }

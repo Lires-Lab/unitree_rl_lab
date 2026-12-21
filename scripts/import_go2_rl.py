@@ -44,19 +44,28 @@ def write_flat_scene(robot_xml, output):
 
 
 def make_deploy(interface, env_cfg, sensor_to_com):
-    terms = [(term["function"], term["size"]) for term in interface["observations"]]
-    expected = [
-        ("base_ang_vel", 3),
-        ("projected_gravity", 3),
-        ("generated_commands", 3),
-        ("joint_pos_rel", 12),
-        ("joint_vel_rel", 12),
-        ("last_action", 12),
-    ]
-    if terms not in (expected, [("base_lin_vel", 3), *expected]):
-        raise ValueError("Only the 45- and 48-input flat policies are supported; rough policies require terrain scans.")
-    if interface["observation_size"] != sum(size for _, size in terms):
+    sizes = {
+        "base_lin_vel": 3,
+        "base_ang_vel": 3,
+        "projected_gravity": 3,
+        "generated_commands": 3,
+        "joint_pos_rel": 12,
+        "joint_vel_rel": 12,
+        "last_action": 12,
+    }
+    terms = interface["observations"]
+    history_lengths = [max(term.get("history_length", 0), 1) for term in terms]
+    if not terms or interface["observation_size"] != sum(
+        term["size"] * length for term, length in zip(terms, history_lengths, strict=True)
+    ):
         raise ValueError("The exported observation size does not match its term dimensions.")
+    history_order = interface.get("observation_history_order", "term")
+    if history_order not in ("term", "time"):
+        raise ValueError(f"Unknown observation history order: {history_order}")
+    if history_order == "time" and (
+        len(set(history_lengths)) != 1 or len({term.get("history_newest_first", False) for term in terms}) != 1
+    ):
+        raise ValueError("Time-ordered observations must share one history length and direction.")
     if any(interface["default_joint_vel"]) or interface["action_clip"] is not None:
         raise ValueError("This adapter requires zero default joint velocities and no action clipping.")
     sdk_names = [f"{leg}_{joint}_joint" for leg in ("FR", "FL", "RR", "RL") for joint in ("hip", "thigh", "calf")]
@@ -64,10 +73,22 @@ def make_deploy(interface, env_cfg, sensor_to_com):
     if sorted(mapping) != list(range(12)):
         raise ValueError("Expected the complete set of Go2 leg joints.")
     observations = {}
-    for term in interface["observations"]:
+    for index, (term, history_length) in enumerate(zip(terms, history_lengths, strict=True)):
+        source = term["function"]
+        if source not in sizes:
+            raise ValueError(f"go2_ctrl has no observation adapter for {source!r}.")
+        joint_ids = term.get("joint_ids")
+        params = {}
+        if joint_ids is not None:
+            if source not in ("joint_pos_rel", "joint_vel_rel") or any(not 0 <= joint < 12 for joint in joint_ids):
+                raise ValueError(f"Invalid joint selection for {source!r}.")
+            params["asset_cfg"] = {"joint_ids": joint_ids}
+        expected_size = len(joint_ids) if joint_ids is not None else sizes[source]
+        if term["size"] != expected_size:
+            raise ValueError(f"Invalid frame size for {source!r}, expected {expected_size}.")
         # Unitree dispatches by YAML key. Go2Rl's 'joint_pos' means relative
         # position, whereas Unitree's function with that name means absolute.
-        function = "velocity_commands" if term["function"] == "generated_commands" else term["function"]
+        function = "velocity_commands" if source == "generated_commands" else source
         scale = term["scale"]
         if scale is None:
             scale = [1.0] * term["size"]
@@ -75,7 +96,16 @@ def make_deploy(interface, env_cfg, sensor_to_com):
             scale = [scale] * term["size"]
         if len(scale) != term["size"]:
             raise ValueError(f"Invalid observation scale for {function}.")
-        observations[function] = {"params": {}, "clip": term["clip"], "scale": scale, "history_length": 1}
+        key = function
+        if key in observations:
+            key = f"{function}_{index}"
+        observations[key] = {"params": params, "clip": term["clip"], "scale": scale, "history_length": history_length}
+        if key != function:
+            observations[key]["observation_function"] = function
+        if term.get("history_newest_first", False) and history_length > 1:
+            observations[key]["history_newest_first"] = True
+    if history_order == "time":
+        observations["use_gym_history"] = True
     gains = {}
     for key in ("stiffness", "damping"):
         values = [0.0] * 12
@@ -104,7 +134,7 @@ def make_deploy(interface, env_cfg, sensor_to_com):
     }
     if "base_lin_vel" in observations:
         if sensor_to_com is None:
-            raise ValueError("The 48-input policy requires the MuJoCo IMU-to-COM offset.")
+            raise ValueError("The base_lin_vel observation requires the MuJoCo IMU-to-COM offset.")
         deploy["mujoco_velocity"] = {
             "source": "sportmodestate_world_imu",
             "sensor_to_com_b": list(sensor_to_com),
@@ -190,8 +220,8 @@ def main():
                 "action_size": 12,
                 "note": (
                     "Native Unitree MuJoCo loopback replay; simulator COM velocity is required."
-                    if input_dim == 48
-                    else "45-input flat actor; no base linear velocity observation or simulator velocity adapter."
+                    if "mujoco_velocity" in deploy
+                    else "Flat actor; no base linear velocity observation or simulator velocity adapter."
                 ),
             },
             indent=2,

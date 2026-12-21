@@ -22,6 +22,7 @@ struct ObservationTermCfg
     std::vector<float> clip;
     std::vector<float> scale;
     int history_length = 1;
+    bool history_newest_first = false;
     bool scale_first = false;
 
     void reset(std::vector<float> obs)
@@ -50,12 +51,16 @@ struct ObservationTermCfg
         if (buff_.size() > history_length) buff_.pop_front();
     }
 
-    const std::vector<float> & get(int n) const { return buff_[n]; }
+    const std::vector<float> & get(std::size_t n) const
+    {
+        return buff_[history_newest_first ? buff_.size() - 1 - n : n];
+    }
 
     const std::vector<float> get() const
     {
         std::vector<float> concatenated;
-        for (const auto& entry : buff_) {
+        for (std::size_t i = 0; i < buff_.size(); ++i) {
+            const auto& entry = get(i);
             concatenated.insert(concatenated.end(), entry.begin(), entry.end());
         }
         return concatenated;
